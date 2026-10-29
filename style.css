@@ -208,6 +208,35 @@ a.entry-link:active .stamp { border-color: var(--accent); color: var(--accent); 
   text-align: left;
 }
 
+.folder-head {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.folder-chev {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s ease;
+}
+.folder.open > .folder-head .folder-chev { transform: rotate(180deg); }
+.folder > .sub {
+  list-style: none;
+  margin: 0 0 var(--s4) 22px;
+  padding: 0 0 0 var(--s4);
+  border-left: 1px solid var(--ink);
+}
+.folder > .sub > .entry:last-child { border-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { .folder-chev { transition: none; } }
+
 .entry-name {
   display: block;
   font-family: var(--serif);

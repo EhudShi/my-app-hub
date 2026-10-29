@@ -24,11 +24,22 @@
     book: svg('<path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z"/><path d="M5 17a3 3 0 0 1 3-3h10"/>'),
     grid: svg('<rect x="4.5" y="4.5" width="6.5" height="6.5" rx="1.5"/><rect x="13" y="4.5" width="6.5" height="6.5" rx="1.5"/><rect x="4.5" y="13" width="6.5" height="6.5" rx="1.5"/><rect x="13" y="13" width="6.5" height="6.5" rx="1.5"/>'),
     shield: svg('<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>'),
+    phantom: svg('<circle cx="12" cy="12" r="10"/><path d="M12 2v2.4"/><path d="M12 6.2l1.3 3.5 4.6 4.1v1.4l-4.4-1.4-.2 2.5 1.4 1v.6L12 17.4l-2.7.5v-.6l1.4-1-.2-2.5-4.4 1.4v-1.4l4.6-4.1L12 6.2Z"/>'),
+    monitor: svg('<rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/>'),
+    printer: svg('<path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="1.5"/><path d="M7 14h10v6H7z"/>'),
+    list: svg('<path d="M9 7h11M9 12h11M9 17h11"/><path d="M4 7h.01M4 12h.01M4 17h.01"/>'),
+    cloud: svg('<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 8.6 4.7 4.7 0 0 1 17.5 18H7Z"/>'),
+    chevron: svg('<path d="m6 9 6 6 6-6"/>'),
     arrow: svg('<path d="M7 17 17 7"/><path d="M8 7h9v9"/>')
   };
 
   // First match wins. Order matters (e.g. "Home Helper Hub" is a pantry app, not "home").
   var ICON_RULES = [
+    [/phantom|פאנטום/, "phantom"],
+    [/big screen|\bscreen\b|מסך/, "monitor"],
+    [/print|\bsign\b|הדפס|שלט/, "printer"],
+    [/leaderboard|ranking|טבלה/, "list"],
+    [/\bcloud\b|ענן/, "cloud"],
     [/task|todo|habit|משימ|הרגל/, "clipboard"],
     [/mail|inbox|דוא|מייל/, "mail"],
     [/pantry|food|grocer|kitchen|helper|מזון|מזווה|מטבח/, "basket"],
@@ -50,6 +61,12 @@
     }
     return ICONS.grid;
   }
+
+  // Folders: apps whose name matches are shown together under one collapsible row.
+  // Add a line here to make a new folder; apps need no other change.
+  var FOLDERS = [
+    { id: "phantom", name: "Phantom Navigator 70", icon: "phantom", match: /^phantom navigator 70\b/i, strip: /^phantom navigator 70\s*[-–—]?\s*/i, rootLabel: "The game" }
+  ];
 
   var ADMIN_RE = /\s*[-–—]\s*admin$/i;
 
@@ -190,6 +207,25 @@
     return out;
   }
 
+  // Moves groups that belong to a folder into it (only when the folder has 2+ apps).
+  function buildItems(list) {
+    var items = [];
+    var used = {};
+    FOLDERS.forEach(function (f) {
+      var kids = list.filter(function (g) { return f.match.test(g.main.name); });
+      if (kids.length < 2) return;
+      kids.forEach(function (g) { used[g.main.name] = true; });
+      items.push({ folder: f, children: kids, sortName: f.name });
+    });
+    list.forEach(function (g) {
+      if (!used[g.main.name]) items.push(g);
+    });
+    items.sort(function (x, y) {
+      return (x.sortName || x.main.name).localeCompare(y.sortName || y.main.name);
+    });
+    return items;
+  }
+
   function textButton(label, extraClass) {
     var b = el("button", "text-btn" + (extraClass ? " " + extraClass : ""), label);
     b.type = "button";
@@ -250,8 +286,15 @@
     return panel;
   }
 
-  function buildEntry(g) {
+  function buildEntry(g, folder) {
     var m = g.main;
+    var shown = m.name;
+    var iconName = m.name;
+    if (folder) {
+      var rest = m.name.replace(folder.strip, "");
+      shown = rest || folder.rootLabel;
+      iconName = rest || m.name;
+    }
     var li = el("li", "entry");
 
     var link = m.url ? el("a", "entry-link") : el("div", "entry-link");
@@ -263,11 +306,11 @@
     }
 
     var stamp = el("span", "stamp");
-    stamp.innerHTML = iconFor(m.name.replace(ADMIN_RE, ""));
+    stamp.innerHTML = iconFor(iconName.replace(ADMIN_RE, ""));
     link.appendChild(stamp);
 
     var text = el("span", "entry-text");
-    var name = el("span", "entry-name", m.name);
+    var name = el("span", "entry-name", shown);
     name.dir = "auto";
     text.appendChild(name);
     if (m.url) {
@@ -326,6 +369,50 @@
     return li;
   }
 
+  function buildFolder(item, forceOpen) {
+    var f = item.folder;
+    var key = "folder:" + f.id;
+    var li = el("li", "entry folder");
+    var isOpen = forceOpen || !!openKeys[key];
+
+    var head = el("button", "entry-link folder-head");
+    head.type = "button";
+    head.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    head.setAttribute("aria-label", f.name + ", folder, " + item.children.length + " apps");
+
+    var stamp = el("span", "stamp");
+    stamp.innerHTML = ICONS[f.icon] || ICONS.grid;
+    head.appendChild(stamp);
+
+    var text = el("span", "entry-text");
+    var name = el("span", "entry-name", f.name);
+    name.dir = "auto";
+    text.appendChild(name);
+    text.appendChild(el("span", "entry-host", item.children.length + " apps & links"));
+    head.appendChild(text);
+
+    var chev = el("span", "");
+    chev.innerHTML = ICONS.chevron;
+    chev.firstChild.setAttribute("class", "folder-chev");
+    head.appendChild(chev.firstChild);
+    li.appendChild(head);
+
+    var sub = el("ul", "sub");
+    sub.hidden = !isOpen;
+    item.children.forEach(function (g) { sub.appendChild(buildEntry(g, f)); });
+    li.appendChild(sub);
+    li.classList.toggle("open", isOpen);
+
+    head.addEventListener("click", function () {
+      var open = sub.hidden;
+      sub.hidden = !open;
+      openKeys[key] = open;
+      li.classList.toggle("open", open);
+      head.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    return li;
+  }
+
   function buildEmpty(title, sub) {
     var box = el("li", "entry empty");
     var t = el("div", "empty-title", title);
@@ -335,30 +422,42 @@
     return box;
   }
 
-  function render(list, query) {
+  function render(items, query) {
     els.list.innerHTML = "";
-    if (list.length === 0) {
+    if (items.length === 0) {
       els.list.appendChild(query
         ? buildEmpty("No match for “" + query + "”", "Try another name.")
         : buildEmpty("No apps yet", "Tell Claude Code when you finish an app and it will show up here."));
       return;
     }
-    list.forEach(function (g) {
-      els.list.appendChild(buildEntry(g));
+    items.forEach(function (it) {
+      els.list.appendChild(it.folder ? buildFolder(it, !!query) : buildEntry(it));
     });
   }
 
   function applyFilter() {
     var raw = els.search.value.trim();
     var q = raw.toLowerCase();
+    var items = buildItems(groups);
     if (!q) {
-      render(groups, "");
+      render(items, "");
       return;
     }
-    render(groups.filter(function (g) {
+    var hits = function (g) {
       return g.main.name.toLowerCase().indexOf(q) !== -1 ||
         (g.admin && g.admin.name.toLowerCase().indexOf(q) !== -1);
-    }), raw);
+    };
+    var found = [];
+    items.forEach(function (it) {
+      if (!it.folder) {
+        if (hits(it)) found.push(it);
+        return;
+      }
+      // a folder shows all its apps when its own name matches, otherwise only the matching ones
+      var kids = it.folder.name.toLowerCase().indexOf(q) !== -1 ? it.children : it.children.filter(hits);
+      if (kids.length) found.push({ folder: it.folder, children: kids, sortName: it.sortName });
+    });
+    render(found, raw);
   }
 
   function loadApps(secret) {
