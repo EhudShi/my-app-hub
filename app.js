@@ -69,6 +69,7 @@
   ];
 
   var ADMIN_RE = /\s*[-–—]\s*admin$/i;
+  var BACKUP_RE = /\s*[-–—]\s*backup$/i;
 
   var els = {
     search: document.getElementById("search"),
@@ -186,22 +187,25 @@
     }
   }
 
-  // "X - Admin" is shown under "X" when both exist; otherwise it stands alone.
+  // "X - Admin" and "X - Backup" are shown under "X" when it exists; otherwise they stand alone.
   function buildGroups(apps) {
     var out = [];
     var byName = {};
+    var extras = [];
+    function addGroup(a) {
+      var g = { main: a, admin: null, backup: null };
+      out.push(g);
+      return g;
+    }
     apps.forEach(function (a) {
-      if (!ADMIN_RE.test(a.name)) {
-        var g = { main: a, admin: null };
-        out.push(g);
-        byName[a.name.toLowerCase()] = g;
-      }
+      if (ADMIN_RE.test(a.name) || BACKUP_RE.test(a.name)) extras.push(a);
+      else byName[a.name.toLowerCase()] = addGroup(a);
     });
-    apps.forEach(function (a) {
-      if (!ADMIN_RE.test(a.name)) return;
-      var parent = byName[a.name.replace(ADMIN_RE, "").trim().toLowerCase()];
-      if (parent) parent.admin = a;
-      else out.push({ main: a, admin: null });
+    extras.forEach(function (a) {
+      var isAdmin = ADMIN_RE.test(a.name);
+      var parent = byName[a.name.replace(isAdmin ? ADMIN_RE : BACKUP_RE, "").trim().toLowerCase()];
+      if (parent) parent[isAdmin ? "admin" : "backup"] = a;
+      else addGroup(a);
     });
     out.sort(function (x, y) { return x.main.name.localeCompare(y.main.name); });
     return out;
@@ -278,6 +282,7 @@
     var sections = [];
     if (hasCreds(g.main)) sections.push({ label: g.admin && hasCreds(g.admin) ? "App" : "", app: g.main });
     if (g.admin && hasCreds(g.admin)) sections.push({ label: "Admin", app: g.admin });
+    if (g.backup && hasCreds(g.backup)) sections.push({ label: "Backup", app: g.backup });
     sections.forEach(function (s) {
       if (s.label) panel.appendChild(el("div", "grp", s.label));
       if (s.app.username) panel.appendChild(buildCredRow("User", "Username", s.app.username, false));
@@ -329,8 +334,9 @@
     li.appendChild(link);
 
     var showAdminLink = g.admin && g.admin.url;
-    var showLogins = hasCreds(m) || hasCreds(g.admin);
-    if (showAdminLink || showLogins) {
+    var showBackupLink = g.backup && g.backup.url;
+    var showLogins = hasCreds(m) || hasCreds(g.admin) || hasCreds(g.backup);
+    if (showAdminLink || showBackupLink || showLogins) {
       var actions = el("div", "actions");
 
       if (showAdminLink) {
@@ -344,9 +350,10 @@
         actions.appendChild(admin);
       }
 
+      var panel = null;
       if (showLogins) {
         var key = m.name.toLowerCase();
-        var panel = buildLogins(g);
+        panel = buildLogins(g);
         var isOpen = !!openKeys[key];
         panel.hidden = !isOpen;
         var btn = textButton(isOpen ? "Logins ▴" : "Logins ▾");
@@ -359,11 +366,19 @@
           btn.setAttribute("aria-expanded", open ? "true" : "false");
         });
         actions.appendChild(btn);
-        li.appendChild(actions);
-        li.appendChild(panel);
-        return li;
       }
+
+      if (showBackupLink) {
+        var backup = el("a", "backup-link", "Backup");
+        backup.href = g.backup.url;
+        backup.target = "_blank";
+        backup.rel = "noopener noreferrer";
+        backup.setAttribute("aria-label", "Open " + g.backup.name);
+        actions.appendChild(backup);
+      }
+
       li.appendChild(actions);
+      if (panel) li.appendChild(panel);
     }
 
     return li;
@@ -445,7 +460,8 @@
     }
     var hits = function (g) {
       return g.main.name.toLowerCase().indexOf(q) !== -1 ||
-        (g.admin && g.admin.name.toLowerCase().indexOf(q) !== -1);
+        (g.admin && g.admin.name.toLowerCase().indexOf(q) !== -1) ||
+        (g.backup && g.backup.name.toLowerCase().indexOf(q) !== -1);
     };
     var found = [];
     items.forEach(function (it) {

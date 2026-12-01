@@ -313,6 +313,18 @@ a.entry-link:active .entry-name { color: var(--accent); }
   stroke-linejoin: round;
 }
 
+/* Fallback address: deliberately the quietest thing in the row. */
+.backup-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  margin-inline-start: auto;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* ---------- logins ---------- */
 
 .logins {
@@ -369,6 +381,7 @@ a.entry-link:active .entry-name { color: var(--accent); }
   a.entry-link:hover .entry-name,
   .admin-link:hover { color: var(--accent); }
   .text-btn:hover { color: var(--accent); }
+  .backup-link:hover { color: var(--ink); }
 }
 
 /* ---------- status + empty ---------- */
