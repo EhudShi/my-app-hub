@@ -293,10 +293,17 @@ a { color: inherit; text-decoration: none; }
   background: #1c1c1a;
   box-shadow: 0 12px 20px rgba(0, 0, 0, 0.25);
 }
-.phone i { background: #3a3a37; }
+.phone i { background: #3a3a37; border-radius: 8px; }
 .phone i:nth-child(1) { background: var(--accent); }
 .phone i:nth-child(4) { background: #9fb3ab; }
 .phone i:nth-child(6) { background: #eceae5; }
+
+/* on the dark paper the phone flips to white */
+@media (prefers-color-scheme: dark) {
+  .phone { background: #eceae5; }
+  .phone i { background: #cbc9c3; }
+  .phone i:nth-child(6) { background: #1c1c1a; }
+}
 
 /* ---------- contents ---------- */
 
