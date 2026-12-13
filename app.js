@@ -69,12 +69,31 @@
   var ADMIN_RE = /\s*[-–—]\s*admin$/i;
   var BACKUP_RE = /\s*[-–—]\s*backup$/i;
 
-  // Which contents section an app belongs to, by its icon. The last one catches everything else.
+  // Contents sections, in page order. "more" appears only if a new app matches no rule.
   var SECTIONS = [
-    { kicker: "Every day", title: "Around the house.", toc: "Around the house", icons: ["clipboard", "basket", "home", "calendar", "cake", "heart", "plane", "book"] },
-    { kicker: "Money and work", title: "By the numbers.", toc: "By the numbers", icons: ["trend", "card", "gauge", "mail", "cloud", "list", "monitor", "printer"] },
-    { kicker: "More inside", title: "Everything else.", toc: "Everything else", icons: null }
+    { id: "home", kicker: "Home and life", title: "Around the house.", toc: "Home and personal life" },
+    { id: "engineering", kicker: "Engineering", title: "The workshop.", toc: "Engineering" },
+    { id: "events", kicker: "Special issue", title: "Big occasions.", toc: "Special events" },
+    { id: "money", kicker: "Money and finance", title: "By the numbers.", toc: "Numbers and finance" },
+    { id: "more", kicker: "More inside", title: "Everything else.", toc: "Everything else" }
   ];
+
+  // Which section an app (or folder) belongs to, by its name. First match wins, so the order matters:
+  // a birthday app is an event even if it is also "home", a mortgage calculator is money, not engineering.
+  var SECTION_RULES = [
+    [/birthday|wedding|anniversary|party|phantom|יום הולדת|יומולדת|חתונה|אירוע|מסיבה|פנטום/, "events"],
+    [/financ|budget|money|invest|portfolio|subscri|billing|payment|invoice|mortgage|loan|email agent|כספ|תקציב|השקע|פיננס|מנוי|תשלום|משכנתא/, "money"],
+    [/engi|\beng\b|hydraul|mechanic|coldplate|topology|\bcad\b|calculator|הנדס|הידראול|מחשבון/, "engineering"],
+    [/home|house|family|habit|routine|chore|pantry|kitchen|school|book|library|learn|diet|health|travel|trip|בית|שגר|הרגל|משפח|ספר|לימוד|בריאות|טיול|מטבח/, "home"]
+  ];
+
+  function sectionOf(name) {
+    var n = name.toLowerCase();
+    for (var i = 0; i < SECTION_RULES.length; i++) {
+      if (SECTION_RULES[i][0].test(n)) return SECTION_RULES[i][1];
+    }
+    return "more";
+  }
 
   var els = {
     pager: document.getElementById("pager"),
@@ -425,20 +444,19 @@
   // ---------- which apps go on which page ----------
 
   function buildSections(items) {
-    var loose = items.filter(function (it) { return !it.folder; });
-    var out = [];
-    if (loose.length && loose.length <= 4) {
-      out.push({ kicker: "Your apps", title: "All in one place.", toc: "Your apps", list: loose });
-    } else {
-      var rest = loose.slice();
-      SECTIONS.forEach(function (s) {
-        var mine = s.icons ? rest.filter(function (g) { return s.icons.indexOf(iconKey(g.main.name)) !== -1; }) : rest;
-        rest = rest.filter(function (g) { return mine.indexOf(g) === -1; });
-        if (mine.length) out.push({ kicker: s.kicker, title: s.title, toc: s.toc, list: mine });
-      });
+    var isFolder = function (it) { return !!it.folder; };
+    if (items.length && items.length <= 4 && !items.some(isFolder)) {
+      return [{ kicker: "Your apps", title: "All in one place.", toc: "Your apps", list: items, folders: [] }];
     }
-    items.forEach(function (it) {
-      if (it.folder) out.push({ kicker: "Special issue", title: it.folder.name + ".", toc: it.folder.name, list: it.children, folder: it.folder });
+    var out = [];
+    SECTIONS.forEach(function (s) {
+      var mine = items.filter(function (it) { return sectionOf(it.folder ? it.folder.name : it.main.name) === s.id; });
+      if (!mine.length) return;
+      out.push({
+        kicker: s.kicker, title: s.title, toc: s.toc,
+        list: mine.filter(function (it) { return !it.folder; }),
+        folders: mine.filter(isFolder)
+      });
     });
     return out;
   }
@@ -614,7 +632,13 @@
     var h = el("h2", "headline", s.title);
     h.dir = "auto";
     page.appendChild(h);
-    page.appendChild(buildAppList(s.list, s.folder));
+    if (s.list.length) page.appendChild(buildAppList(s.list));
+    s.folders.forEach(function (it) {
+      var sub = el("h3", "sub-head", it.folder.name);
+      sub.dir = "auto";
+      page.appendChild(sub);
+      page.appendChild(buildAppList(it.children, it.folder));
+    });
   }
 
   function buildKeys(list) {

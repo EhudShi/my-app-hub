@@ -3,7 +3,7 @@
 // always network-only and are never cached, so credentials never sit in
 // Cache Storage on the device.
 
-const CACHE_NAME = "myapphub-shell-v7";
+const CACHE_NAME = "myapphub-shell-v8";
 const SHELL_FILES = [
   "./",
   "./index.html",
