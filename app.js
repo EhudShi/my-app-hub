@@ -2,6 +2,7 @@
   "use strict";
 
   var SECRET_KEY = "myapphub_secret";
+  var LAST_KEY = "myapphub_last"; // name of the last opened app (never credentials)
 
   // Static, trusted markup only (never built from registry data).
   function svg(inner) {
@@ -23,14 +24,11 @@
     heart: svg('<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.5 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10Z"/>'),
     book: svg('<path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z"/><path d="M5 17a3 3 0 0 1 3-3h10"/>'),
     grid: svg('<rect x="4.5" y="4.5" width="6.5" height="6.5" rx="1.5"/><rect x="13" y="4.5" width="6.5" height="6.5" rx="1.5"/><rect x="4.5" y="13" width="6.5" height="6.5" rx="1.5"/><rect x="13" y="13" width="6.5" height="6.5" rx="1.5"/>'),
-    shield: svg('<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>'),
     phantom: svg('<circle cx="12" cy="12" r="10"/><path d="M12 2v2.4"/><path d="M12 6.2l1.3 3.5 4.6 4.1v1.4l-4.4-1.4-.2 2.5 1.4 1v.6L12 17.4l-2.7.5v-.6l1.4-1-.2-2.5-4.4 1.4v-1.4l4.6-4.1L12 6.2Z"/>'),
     monitor: svg('<rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/>'),
     printer: svg('<path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="1.5"/><path d="M7 14h10v6H7z"/>'),
     list: svg('<path d="M9 7h11M9 12h11M9 17h11"/><path d="M4 7h.01M4 12h.01M4 17h.01"/>'),
-    cloud: svg('<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 8.6 4.7 4.7 0 0 1 17.5 18H7Z"/>'),
-    chevron: svg('<path d="m6 9 6 6 6-6"/>'),
-    arrow: svg('<path d="M7 17 17 7"/><path d="M8 7h9v9"/>')
+    cloud: svg('<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 8.6 4.7 4.7 0 0 1 17.5 18H7Z"/>')
   };
 
   // First match wins. Order matters (e.g. "Home Helper Hub" is a pantry app, not "home").
@@ -54,12 +52,12 @@
     [/book|read|study|learn|school|ספר|לימוד/, "book"]
   ];
 
-  function iconFor(name) {
+  function iconKey(name) {
     var n = name.toLowerCase();
     for (var i = 0; i < ICON_RULES.length; i++) {
-      if (ICON_RULES[i][0].test(n)) return ICONS[ICON_RULES[i][1]];
+      if (ICON_RULES[i][0].test(n)) return ICON_RULES[i][1];
     }
-    return ICONS.grid;
+    return "grid";
   }
 
   // Folders: apps whose name matches are shown together under one collapsible row.
@@ -71,11 +69,19 @@
   var ADMIN_RE = /\s*[-–—]\s*admin$/i;
   var BACKUP_RE = /\s*[-–—]\s*backup$/i;
 
+  // Which contents section an app belongs to, by its icon. The last one catches everything else.
+  var SECTIONS = [
+    { kicker: "Every day", title: "Around the house.", toc: "Around the house", icons: ["clipboard", "basket", "home", "calendar", "cake", "heart", "plane", "book"] },
+    { kicker: "Money and work", title: "By the numbers.", toc: "By the numbers", icons: ["trend", "card", "gauge", "mail", "cloud", "list", "monitor", "printer"] },
+    { kicker: "More inside", title: "Everything else.", toc: "Everything else", icons: null }
+  ];
+
   var els = {
-    search: document.getElementById("search"),
-    status: document.getElementById("status"),
-    count: document.getElementById("count"),
-    list: document.getElementById("list"),
+    pager: document.getElementById("pager"),
+    nav: document.getElementById("pagenav"),
+    dots: document.getElementById("dots"),
+    prev: document.getElementById("prev"),
+    next: document.getElementById("next"),
     gate: document.getElementById("gate"),
     gateInput: document.getElementById("gate-input"),
     gateSubmit: document.getElementById("gate-submit"),
@@ -84,8 +90,14 @@
   };
 
   var groups = [];
-  var openKeys = {};
+  var pages = [];   // the .page elements, in reading order
+  var current = 0;
+  var maskers = []; // hide any revealed password
+  var keyCards = {};
+  var keysIndex = -1;
+  var coverTeaser = null;
   var toastTimer = null;
+  var settleTimer = null;
   var loadSeq = 0;
 
   function getStoredSecret() {
@@ -112,28 +124,13 @@
 
   function showGate(message) {
     els.gate.hidden = false;
-    if (message) {
-      els.gateError.textContent = message;
-      els.gateError.hidden = false;
-    } else {
-      els.gateError.hidden = true;
-    }
+    els.gateError.textContent = message || "";
+    els.gateError.hidden = !message;
     setTimeout(function () { els.gateInput.focus(); }, 50);
   }
 
   function hideGate() {
     els.gate.hidden = true;
-  }
-
-  function setStatus(text, isError) {
-    if (!text) {
-      els.status.hidden = true;
-      els.status.textContent = "";
-      return;
-    }
-    els.status.hidden = false;
-    els.status.className = isError ? "status error" : "status";
-    els.status.textContent = text;
   }
 
   function toast(msg) {
@@ -230,6 +227,82 @@
     return items;
   }
 
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function hasCreds(a) {
+    return !!(a && (a.username || a.password));
+  }
+
+  function groupHasCreds(g) {
+    return hasCreds(g.main) || hasCreds(g.admin) || hasCreds(g.backup);
+  }
+
+  function prettyUrl(u) {
+    try {
+      var x = new URL(u);
+      return x.host.replace(/^www\./, "") + x.pathname.replace(/\/+$/, "");
+    } catch (e) {
+      return u;
+    }
+  }
+
+  function extLink(cls, url, label, text) {
+    var a = el("a", cls, text);
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    if (label) a.setAttribute("aria-label", label);
+    return a;
+  }
+
+  // "X - Admin" and "X - Backup" are shown under "X" when it exists; otherwise they stand alone.
+  function buildGroups(apps) {
+    var out = [];
+    var byName = {};
+    var extras = [];
+    function addGroup(a) {
+      var g = { main: a, admin: null, backup: null };
+      out.push(g);
+      return g;
+    }
+    apps.forEach(function (a) {
+      if (ADMIN_RE.test(a.name) || BACKUP_RE.test(a.name)) extras.push(a);
+      else byName[a.name.toLowerCase()] = addGroup(a);
+    });
+    extras.forEach(function (a) {
+      var isAdmin = ADMIN_RE.test(a.name);
+      var parent = byName[a.name.replace(isAdmin ? ADMIN_RE : BACKUP_RE, "").trim().toLowerCase()];
+      if (parent) parent[isAdmin ? "admin" : "backup"] = a;
+      else addGroup(a);
+    });
+    out.sort(function (x, y) { return x.main.name.localeCompare(y.main.name); });
+    return out;
+  }
+
+  // Moves groups that belong to a folder into it (only when the folder has 2+ apps).
+  function buildItems(list) {
+    var items = [];
+    var used = {};
+    FOLDERS.forEach(function (f) {
+      var kids = list.filter(function (g) { return f.match.test(g.main.name); });
+      if (kids.length < 2) return;
+      kids.forEach(function (g) { used[g.main.name] = true; });
+      items.push({ folder: f, children: kids, sortName: f.name });
+    });
+    list.forEach(function (g) {
+      if (!used[g.main.name]) items.push(g);
+    });
+    items.sort(function (x, y) {
+      return (x.sortName || x.main.name).localeCompare(y.sortName || y.main.name);
+    });
+    return items;
+  }
+
   function textButton(label, extraClass) {
     var b = el("button", "text-btn" + (extraClass ? " " + extraClass : ""), label);
     b.type = "button";
@@ -256,6 +329,7 @@
         toggleBtn.setAttribute("aria-pressed", revealed ? "true" : "false");
       });
       row.appendChild(toggleBtn);
+      maskers.push(function () { if (revealed) toggleBtn.click(); });
     }
 
     var copyBtn = textButton("Copy");
@@ -277,21 +351,18 @@
     return row;
   }
 
-  function buildLogins(g) {
-    var panel = el("div", "logins");
-    var sections = [];
-    if (hasCreds(g.main)) sections.push({ label: g.admin && hasCreds(g.admin) ? "App" : "", app: g.main });
-    if (g.admin && hasCreds(g.admin)) sections.push({ label: "Admin", app: g.admin });
-    if (g.backup && hasCreds(g.backup)) sections.push({ label: "Backup", app: g.backup });
-    sections.forEach(function (s) {
-      if (s.label) panel.appendChild(el("div", "grp", s.label));
-      if (s.app.username) panel.appendChild(buildCredRow("User", "Username", s.app.username, false));
-      if (s.app.password) panel.appendChild(buildCredRow("Pass", "Password", s.app.password, true));
-    });
-    return panel;
+  function getLast() {
+    try { return localStorage.getItem(LAST_KEY) || ""; } catch (e) { return ""; }
   }
 
-  function buildEntry(g, folder) {
+  function remember(name) {
+    try { localStorage.setItem(LAST_KEY, name); } catch (e) {}
+    fillTeaser();
+  }
+
+  // ---------- one app ----------
+
+  function buildApp(g, index, folder) {
     var m = g.main;
     var shown = m.name;
     var iconName = m.name;
@@ -300,136 +371,236 @@
       shown = rest || folder.rootLabel;
       iconName = rest || m.name;
     }
-    var li = el("li", "entry");
+    var li = el("li", "app");
 
-    var link = m.url ? el("a", "entry-link") : el("div", "entry-link");
+    var tile = m.url ? extLink("tile t" + (index % 3), m.url) : el("span", "tile t" + (index % 3));
+    tile.innerHTML = ICONS[iconKey(iconName.replace(ADMIN_RE, ""))];
+    tile.setAttribute("aria-hidden", "true");
     if (m.url) {
-      link.href = m.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.setAttribute("aria-label", "Open " + m.name);
+      tile.tabIndex = -1;
+      tile.addEventListener("click", function () { remember(m.name); });
     }
+    li.appendChild(tile);
 
-    var stamp = el("span", "stamp");
-    stamp.innerHTML = iconFor(iconName.replace(ADMIN_RE, ""));
-    link.appendChild(stamp);
-
-    var text = el("span", "entry-text");
-    var name = el("span", "entry-name", shown);
+    var title = m.url ? extLink("app-title", m.url, "Open " + m.name) : el("div", "app-title");
+    var name = el("span", "app-name", shown);
     name.dir = "auto";
-    text.appendChild(name);
+    title.appendChild(name);
     if (m.url) {
-      var host = el("span", "entry-host", prettyUrl(m.url));
+      var host = el("span", "app-host", prettyUrl(m.url));
       host.dir = "ltr";
-      text.appendChild(host);
+      title.appendChild(host);
+      title.addEventListener("click", function () { remember(m.name); });
     }
-    link.appendChild(text);
+    li.appendChild(title);
 
+    var actions = el("div", "app-actions");
     if (m.url) {
-      var go = el("span", "");
-      go.innerHTML = ICONS.arrow;
-      go.firstChild.setAttribute("class", "entry-go");
-      link.appendChild(go.firstChild);
+      var open = extLink("act act-open", m.url, null, "Open →");
+      open.tabIndex = -1;
+      open.setAttribute("aria-hidden", "true");
+      open.addEventListener("click", function () { remember(m.name); });
+      actions.appendChild(open);
     }
-    li.appendChild(link);
-
-    var showAdminLink = g.admin && g.admin.url;
-    var showBackupLink = g.backup && g.backup.url;
-    var showLogins = hasCreds(m) || hasCreds(g.admin) || hasCreds(g.backup);
-    if (showAdminLink || showBackupLink || showLogins) {
-      var actions = el("div", "actions");
-
-      if (showAdminLink) {
-        var admin = el("a", "admin-link");
-        admin.href = g.admin.url;
-        admin.target = "_blank";
-        admin.rel = "noopener noreferrer";
-        admin.setAttribute("aria-label", "Open " + g.admin.name);
-        admin.innerHTML = ICONS.shield;
-        admin.appendChild(el("span", "", "Admin"));
-        actions.appendChild(admin);
-      }
-
-      var panel = null;
-      if (showLogins) {
-        var key = m.name.toLowerCase();
-        panel = buildLogins(g);
-        var isOpen = !!openKeys[key];
-        panel.hidden = !isOpen;
-        var btn = textButton(isOpen ? "Logins ▴" : "Logins ▾");
-        btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
-        btn.addEventListener("click", function () {
-          var open = panel.hidden;
-          panel.hidden = !open;
-          openKeys[key] = open;
-          btn.textContent = open ? "Logins ▴" : "Logins ▾";
-          btn.setAttribute("aria-expanded", open ? "true" : "false");
-        });
-        actions.appendChild(btn);
-      }
-
-      if (showBackupLink) {
-        var backup = el("a", "backup-link", "Backup");
-        backup.href = g.backup.url;
-        backup.target = "_blank";
-        backup.rel = "noopener noreferrer";
-        backup.setAttribute("aria-label", "Open " + g.backup.name);
-        actions.appendChild(backup);
-      }
-
-      li.appendChild(actions);
-      if (panel) li.appendChild(panel);
+    if (g.admin && g.admin.url) actions.appendChild(extLink("act", g.admin.url, "Open " + g.admin.name, "Admin"));
+    if (groupHasCreds(g)) {
+      var login = el("button", "act", "Login");
+      login.type = "button";
+      login.setAttribute("aria-label", "Show login for " + m.name);
+      login.addEventListener("click", function () { showKey(m.name); });
+      actions.appendChild(login);
     }
+    if (g.backup && g.backup.url) actions.appendChild(extLink("act act-backup", g.backup.url, "Open " + g.backup.name, "Backup"));
+    li.appendChild(actions);
 
     return li;
   }
 
-  function buildFolder(item, forceOpen) {
-    var f = item.folder;
-    var key = "folder:" + f.id;
-    var li = el("li", "entry folder");
-    var isOpen = forceOpen || !!openKeys[key];
+  function buildAppList(list, folder) {
+    var ul = el("ul", "apps");
+    list.forEach(function (g, i) { ul.appendChild(buildApp(g, i, folder)); });
+    return ul;
+  }
 
-    var head = el("button", "entry-link folder-head");
-    head.type = "button";
-    head.setAttribute("aria-expanded", isOpen ? "true" : "false");
-    head.setAttribute("aria-label", f.name + ", folder, " + item.children.length + " apps");
+  // ---------- which apps go on which page ----------
 
-    var stamp = el("span", "stamp");
-    stamp.innerHTML = ICONS[f.icon] || ICONS.grid;
-    head.appendChild(stamp);
-
-    var text = el("span", "entry-text");
-    var name = el("span", "entry-name", f.name);
-    name.dir = "auto";
-    text.appendChild(name);
-    text.appendChild(el("span", "entry-host", item.children.length + " apps & links"));
-    head.appendChild(text);
-
-    var chev = el("span", "");
-    chev.innerHTML = ICONS.chevron;
-    chev.firstChild.setAttribute("class", "folder-chev");
-    head.appendChild(chev.firstChild);
-    li.appendChild(head);
-
-    var sub = el("ul", "sub");
-    sub.hidden = !isOpen;
-    item.children.forEach(function (g) { sub.appendChild(buildEntry(g, f)); });
-    li.appendChild(sub);
-    li.classList.toggle("open", isOpen);
-
-    head.addEventListener("click", function () {
-      var open = sub.hidden;
-      sub.hidden = !open;
-      openKeys[key] = open;
-      li.classList.toggle("open", open);
-      head.setAttribute("aria-expanded", open ? "true" : "false");
+  function buildSections(items) {
+    var loose = items.filter(function (it) { return !it.folder; });
+    var out = [];
+    if (loose.length && loose.length <= 4) {
+      out.push({ kicker: "Your apps", title: "All in one place.", toc: "Your apps", list: loose });
+    } else {
+      var rest = loose.slice();
+      SECTIONS.forEach(function (s) {
+        var mine = s.icons ? rest.filter(function (g) { return s.icons.indexOf(iconKey(g.main.name)) !== -1; }) : rest;
+        rest = rest.filter(function (g) { return mine.indexOf(g) === -1; });
+        if (mine.length) out.push({ kicker: s.kicker, title: s.title, toc: s.toc, list: mine });
+      });
+    }
+    items.forEach(function (it) {
+      if (it.folder) out.push({ kicker: "Special issue", title: it.folder.name + ".", toc: it.folder.name, list: it.children, folder: it.folder });
     });
-    return li;
+    return out;
+  }
+
+  // ---------- pages ----------
+
+  function newPage(cls, label) {
+    var slot = el("section", "slot");
+    var page = el("div", "page" + (cls ? " " + cls : ""));
+    page.setAttribute("aria-label", label);
+    slot.appendChild(page);
+    els.pager.appendChild(slot);
+    pages.push(page);
+    page.appendChild(el("span", "folio"));
+    return page;
+  }
+
+  function issueInfo() {
+    var now = new Date();
+    var sunday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
+    var dayOfYear = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(now.getFullYear(), 0, 1)) / 864e5) + 1;
+    return {
+      week: sunday.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
+      number: Math.ceil(dayOfYear / 7)
+    };
+  }
+
+  function teaser(tag, title, sub) {
+    var node = el(tag, "teaser");
+    var t = el("span", "teaser-title", title);
+    t.dir = "auto";
+    node.appendChild(t);
+    node.appendChild(el("span", "teaser-sub", sub));
+    return node;
+  }
+
+  // The first cover teaser: the app you opened last, one tap away.
+  function fillTeaser() {
+    if (!coverTeaser) return;
+    coverTeaser.innerHTML = "";
+    var last = getLast();
+    var found = groups.filter(function (g) { return g.main.name === last && g.main.url; })[0];
+    var g = found || groups.filter(function (x) { return x.main.url; })[0];
+    if (!g) return;
+    var link = teaser("a", g.main.name, found ? "Last opened →" : "Start here →");
+    link.href = g.main.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.addEventListener("click", function () { setTimeout(function () { remember(g.main.name); }, 0); });
+    coverTeaser.appendChild(link);
+  }
+
+  function buildCover(count) {
+    var page = newPage("cover", "Cover");
+    var info = issueInfo();
+
+    page.appendChild(el("h1", "masthead", "My Apps"));
+    var col = el("div", "cover-col");
+
+    var meta = el("div", "cover-meta");
+    var week = el("span", "cover-week", "Week of");
+    week.appendChild(el("br"));
+    week.appendChild(document.createTextNode(info.week));
+    meta.appendChild(week);
+    meta.appendChild(el("span", "cover-issue", "Issue " + info.number));
+    col.appendChild(meta);
+
+    var head = el("h2", "cover-head", count ? count + (count === 1 ? " app," : " apps,") : "Your apps,");
+    head.appendChild(el("br"));
+    head.appendChild(document.createTextNode("one place"));
+    col.appendChild(head);
+
+    var go = el("button", "cover-go", "See contents →");
+    go.type = "button";
+    go.addEventListener("click", function () { turn(1); });
+    col.appendChild(go);
+
+    var art = el("div", "cover-art");
+    ["shape-field", "shape-sage", "shape-half"].forEach(function (c) {
+      var shape = el("span", c);
+      shape.setAttribute("aria-hidden", "true");
+      art.appendChild(shape);
+    });
+    var teasers = el("div", "teasers");
+    coverTeaser = el("div");
+    teasers.appendChild(coverTeaser);
+    art.appendChild(teasers);
+    var phone = el("span", "phone");
+    phone.setAttribute("aria-hidden", "true");
+    for (var i = 0; i < 6; i++) phone.appendChild(el("i"));
+    art.appendChild(phone);
+    col.appendChild(art);
+    page.appendChild(col);
+    return teasers;
+  }
+
+  function buildContents(sections, hasKeys) {
+    var page = newPage("contents", "Contents");
+    page.appendChild(el("h2", "headline thin", "Contents"));
+
+    var search = el("input", "search");
+    search.type = "search";
+    search.placeholder = "Search all apps";
+    search.setAttribute("aria-label", "Search apps");
+    search.autocomplete = "off";
+    search.enterKeyHint = "search";
+    page.appendChild(search);
+
+    var results = el("div", "results");
+    page.appendChild(results);
+
+    var hint = el("p", "hint");
+    hint.appendChild(el("strong", "", "Tap a title"));
+    hint.appendChild(document.createTextNode(" to turn to its page, or swipe."));
+    page.appendChild(hint);
+
+    function tocRow(number, label, target) {
+      var b = el("button", "toc-row");
+      b.type = "button";
+      b.appendChild(el("span", "toc-num", String(number)));
+      var t = el("span", "toc-name", label);
+      t.dir = "auto";
+      b.appendChild(t);
+      b.addEventListener("click", function () { turn(target); });
+      return b;
+    }
+
+    function fill() {
+      var raw = search.value.trim();
+      results.innerHTML = "";
+      page.classList.toggle("searching", !!raw);
+      hint.hidden = !!raw || !groups.length;
+      if (raw) {
+        var found = findApps(raw.toLowerCase());
+        if (found.length) results.appendChild(buildAppList(found));
+        else results.appendChild(buildEmpty("No match for “" + raw + "”", "Try another name."));
+        return;
+      }
+      if (!groups.length) {
+        results.appendChild(buildEmpty("No apps yet", "Tell Claude Code when you finish an app and it will show up here."));
+        return;
+      }
+      sections.forEach(function (s, i) { results.appendChild(tocRow(i + 3, s.toc, i + 2)); });
+      if (hasKeys) results.appendChild(tocRow(sections.length + 3, "The keys (logins)", sections.length + 2));
+    }
+
+    search.addEventListener("input", fill);
+    fill();
+  }
+
+  // Matches an app, its Admin or Backup name, or the folder it belongs to.
+  function findApps(q) {
+    var has = function (a) { return !!a && a.name.toLowerCase().indexOf(q) !== -1; };
+    return groups.filter(function (g) {
+      return has(g.main) || has(g.admin) || has(g.backup) || FOLDERS.some(function (f) {
+        return f.match.test(g.main.name) && f.name.toLowerCase().indexOf(q) !== -1;
+      });
+    });
   }
 
   function buildEmpty(title, sub) {
-    var box = el("li", "entry empty");
+    var box = el("div", "empty");
     var t = el("div", "empty-title", title);
     t.dir = "auto";
     box.appendChild(t);
@@ -437,73 +608,152 @@
     return box;
   }
 
-  function render(items, query) {
-    els.list.innerHTML = "";
-    if (items.length === 0) {
-      els.list.appendChild(query
-        ? buildEmpty("No match for “" + query + "”", "Try another name.")
-        : buildEmpty("No apps yet", "Tell Claude Code when you finish an app and it will show up here."));
-      return;
-    }
-    items.forEach(function (it) {
-      els.list.appendChild(it.folder ? buildFolder(it, !!query) : buildEntry(it));
+  function buildSectionPage(s) {
+    var page = newPage("", s.toc);
+    page.appendChild(el("p", "kicker", s.kicker));
+    var h = el("h2", "headline", s.title);
+    h.dir = "auto";
+    page.appendChild(h);
+    page.appendChild(buildAppList(s.list, s.folder));
+  }
+
+  function buildKeys(list) {
+    var page = newPage("keys", "The keys");
+    page.appendChild(el("h2", "headline thin", "The keys"));
+    list.forEach(function (g) {
+      var card = el("article", "key");
+      card.tabIndex = -1;
+      var h = el("h3", "key-name", g.main.name);
+      h.dir = "auto";
+      card.appendChild(h);
+      var parts = [["App", g.main], ["Admin", g.admin], ["Backup", g.backup]].filter(function (p) { return hasCreds(p[1]); });
+      parts.forEach(function (p) {
+        if (parts.length > 1 || p[0] !== "App") card.appendChild(el("div", "grp", p[0]));
+        if (p[1].username) card.appendChild(buildCredRow("User", "Username", p[1].username, false));
+        if (p[1].password) card.appendChild(buildCredRow("Pass", "Password", p[1].password, true));
+      });
+      keyCards[g.main.name] = { card: card, page: page };
+      page.appendChild(card);
     });
   }
 
-  function applyFilter() {
-    var raw = els.search.value.trim();
-    var q = raw.toLowerCase();
-    var items = buildItems(groups);
-    if (!q) {
-      render(items, "");
-      return;
-    }
-    var hits = function (g) {
-      return g.main.name.toLowerCase().indexOf(q) !== -1 ||
-        (g.admin && g.admin.name.toLowerCase().indexOf(q) !== -1) ||
-        (g.backup && g.backup.name.toLowerCase().indexOf(q) !== -1);
-    };
-    var found = [];
-    items.forEach(function (it) {
-      if (!it.folder) {
-        if (hits(it)) found.push(it);
-        return;
-      }
-      // a folder shows all its apps when its own name matches, otherwise only the matching ones
-      var kids = it.folder.name.toLowerCase().indexOf(q) !== -1 ? it.children : it.children.filter(hits);
-      if (kids.length) found.push({ folder: it.folder, children: kids, sortName: it.sortName });
-    });
-    render(found, raw);
+  function showKey(name) {
+    var k = keyCards[name];
+    if (!k) return;
+    Object.keys(keyCards).forEach(function (n) { keyCards[n].card.classList.remove("target"); });
+    k.card.classList.add("target");
+    turn(keysIndex);
+    k.page.scrollTop = k.card.offsetTop - 16;
+    k.card.focus({ preventScroll: true });
   }
+
+  // ---------- turning pages ----------
+
+  function setCurrent(i) {
+    if (i !== current) maskers.forEach(function (hide) { hide(); });
+    current = i;
+    pages.forEach(function (p, n) { p.parentNode.inert = n !== i; });
+    Array.prototype.forEach.call(els.dots.children, function (d, n) {
+      if (n === i) d.setAttribute("aria-current", "page");
+      else d.removeAttribute("aria-current");
+    });
+    els.prev.disabled = i === 0;
+    els.next.disabled = i === pages.length - 1;
+  }
+
+  function turn(i, instant) {
+    if (!pages.length) return;
+    i = Math.max(0, Math.min(pages.length - 1, i));
+    var calm = instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setCurrent(i);
+    els.pager.scrollTo({ left: i * els.pager.clientWidth, behavior: calm ? "auto" : "smooth" });
+  }
+
+  function reset() {
+    els.pager.innerHTML = "";
+    els.dots.innerHTML = "";
+    pages = [];
+    maskers = [];
+    keyCards = {};
+    keysIndex = -1;
+    coverTeaser = null;
+    current = 0;
+  }
+
+  // A single page used while loading, or when the list can't be fetched.
+  function showNotice(title, sub, retry) {
+    reset();
+    var page = newPage("notice", title);
+    page.appendChild(el("p", "kicker", "My Apps Hub"));
+    page.appendChild(el("h2", "headline", title));
+    if (sub) page.appendChild(el("p", "notice-sub", sub));
+    if (retry) {
+      var b = el("button", "solid-btn", "Try again");
+      b.type = "button";
+      b.addEventListener("click", retry);
+      page.appendChild(b);
+    }
+    els.nav.hidden = true;
+  }
+
+  function render() {
+    reset();
+    var sections = buildSections(buildItems(groups));
+    var withKeys = groups.filter(groupHasCreds);
+    var teasers = buildCover(groups.length);
+    buildContents(sections, withKeys.length > 0);
+    sections.forEach(buildSectionPage);
+    if (withKeys.length) {
+      keysIndex = pages.length;
+      buildKeys(withKeys);
+      var keys = teaser("button", "The keys", "Page " + (keysIndex + 1) + " →");
+      keys.type = "button";
+      keys.addEventListener("click", function () { turn(keysIndex); });
+      teasers.appendChild(keys);
+    }
+    fillTeaser();
+
+    pages.forEach(function (p, i) {
+      p.querySelector(".folio").textContent = (i + 1) + "/" + pages.length;
+      var dot = el("button", "dot");
+      dot.type = "button";
+      dot.setAttribute("aria-label", "Page " + (i + 1) + ": " + p.getAttribute("aria-label"));
+      dot.addEventListener("click", function () { turn(i); });
+      els.dots.appendChild(dot);
+    });
+    els.nav.hidden = false;
+    els.pager.scrollLeft = 0;
+    setCurrent(0);
+  }
+
+  // ---------- data ----------
 
   function loadApps(secret) {
-    setStatus("Loading…");
+    showNotice("Loading…");
     var seq = ++loadSeq;
     var url = CONFIG.WEB_APP_URL + "?secret=" + encodeURIComponent(secret);
+    var again = function () { loadApps(secret); };
     fetch(url)
       .then(function (res) { return res.json(); })
       .then(function (data) {
         if (seq !== loadSeq) return; // a newer request already superseded this one
         if (data.error === "unauthorized") {
           clearStoredSecret();
-          setStatus("");
+          reset();
           showGate("Wrong passphrase. Try again.");
           return;
         }
         if (data.error) {
-          setStatus("Something went wrong: " + data.error, true);
+          showNotice("Something went wrong.", String(data.error), again);
           return;
         }
         groups = buildGroups(data.apps || []);
-        els.count.textContent = groups.length === 1 ? "1 app or site" : groups.length + " apps & sites";
-        els.count.hidden = false;
-        setStatus("");
         hideGate();
-        applyFilter();
+        render();
       })
       .catch(function () {
         if (seq !== loadSeq) return;
-        setStatus("Couldn't connect. Check your internet connection.", true);
+        showNotice("Couldn't connect.", "Check your internet connection.", again);
       });
   }
 
@@ -514,7 +764,21 @@
     loadApps(secret);
   }
 
-  els.search.addEventListener("input", applyFilter);
+  els.pager.addEventListener("scroll", function () {
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(function () {
+      var w = els.pager.clientWidth;
+      if (w && pages.length) setCurrent(Math.round(els.pager.scrollLeft / w));
+    }, 90);
+  }, { passive: true });
+  window.addEventListener("resize", function () { turn(current, true); });
+  els.prev.addEventListener("click", function () { turn(current - 1); });
+  els.next.addEventListener("click", function () { turn(current + 1); });
+  document.addEventListener("keydown", function (e) {
+    if (!els.gate.hidden || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+    if (e.key === "ArrowLeft") turn(current - 1);
+    if (e.key === "ArrowRight") turn(current + 1);
+  });
   els.gateSubmit.addEventListener("click", tryUnlock);
   els.gateInput.addEventListener("keydown", function (e) {
     if (e.key === "Enter") tryUnlock();

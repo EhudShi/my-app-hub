@@ -4,45 +4,42 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>My Apps Hub</title>
-<meta name="theme-color" content="#fbf9f4" media="(prefers-color-scheme: light)" />
-<meta name="theme-color" content="#141311" media="(prefers-color-scheme: dark)" />
+<meta name="theme-color" content="#0f0f0e" />
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icons/icon-192.png" />
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
 <meta name="apple-mobile-web-app-title" content="Apps Hub" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter+Tight:wght@400;500;600;700&display=swap" />
 <link rel="stylesheet" href="style.css" />
 </head>
 <body>
 
-<header class="topbar">
-  <div class="kicker">Personal index</div>
+<header class="deskbar">
   <h1>My Apps Hub</h1>
-  <p id="count" class="count" hidden></p>
+  <span>Personal zine</span>
 </header>
 
-<main id="app">
-  <div class="search-wrap">
-    <label class="search">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-      <input id="search" type="search" placeholder="Search apps" aria-label="Search apps" autocomplete="off" enterkeyhint="search" />
-    </label>
-  </div>
+<main id="pager" class="pager"></main>
 
-  <div id="status" class="status" role="status" hidden></div>
-
-  <ul id="list" class="list"></ul>
-</main>
+<nav id="pagenav" class="pagenav" aria-label="Pages" hidden>
+  <button id="prev" class="arrow" type="button" aria-label="Previous page">←</button>
+  <div id="dots" class="dots"></div>
+  <button id="next" class="arrow" type="button" aria-label="Next page">→</button>
+</nav>
 
 <!-- Passphrase gate -->
 <div id="gate" class="gate" hidden>
   <div class="gate-box">
-    <div class="kicker">Personal index</div>
-    <h2>My Apps Hub</h2>
+    <span class="gate-shape" aria-hidden="true"></span>
+    <p class="kicker">Personal zine</p>
+    <h2>My Apps</h2>
     <p class="gate-sub">Enter your passphrase to unlock.</p>
     <input id="gate-input" type="password" placeholder="Passphrase" aria-label="Passphrase" autocomplete="off" />
-    <button id="gate-submit" type="button">Unlock</button>
+    <button id="gate-submit" class="solid-btn" type="button">Unlock</button>
     <p id="gate-error" class="gate-error" role="alert" hidden></p>
   </div>
 </div>
