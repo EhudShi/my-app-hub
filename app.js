@@ -84,7 +84,7 @@
     [/birthday|wedding|anniversary|party|phantom|יום הולדת|יומולדת|חתונה|אירוע|מסיבה|פנטום/, "events"],
     [/financ|budget|money|invest|portfolio|subscri|billing|payment|invoice|mortgage|loan|email agent|כספ|תקציב|השקע|פיננס|מנוי|תשלום|משכנתא/, "money"],
     [/engi|\beng\b|hydraul|mechanic|coldplate|topology|\bcad\b|calculator|הנדס|הידראול|מחשבון/, "engineering"],
-    [/home|house|family|habit|routine|chore|pantry|kitchen|school|book|library|learn|diet|health|travel|trip|בית|שגר|הרגל|משפח|ספר|לימוד|בריאות|טיול|מטבח/, "home"]
+    [/home|house|family|habit|routine|chore|pantry|kitchen|school|book|library|learn|diet|health|travel|trip|weather|מזג|עדי בחוץ|בית|שגר|הרגל|משפח|ספר|לימוד|בריאות|טיול|מטבח/, "home"]
   ];
 
   function sectionOf(name) {
